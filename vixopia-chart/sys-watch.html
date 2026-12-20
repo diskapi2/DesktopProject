@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sys Watch</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 8px;
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            overflow-x: hidden;
+        }
+        .page { width: 100%; max-width: 672px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+        header { text-align: center; }
+        h1 { margin: 0; font-size: 18px; font-weight: 700; color: #60a5fa; }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
+        #status { font-size: 10px; color: #94a3b8; margin: 0; }
+        #status.ok { color: #4ade80; }
+        #status.warn { color: #fbbf24; }
+        #status.bad { color: #fb7185; }
+        #network-log { font-size: 8px; color: #64748b; font-style: italic; min-height: 12px; margin: 4px 0 0; }
+        button {
+            font: inherit; font-size: 10px; font-weight: 700; color: #fff; border: 0; border-radius: 4px;
+            padding: 4px 12px; cursor: pointer; background: #334155;
+        }
+        button:hover { background: #475569; }
+        button.primary { background: #2563eb; }
+        button.primary:hover { background: #3b82f6; }
+        button:disabled { background: #334155; cursor: default; }
+        .range { display: inline-flex; border-radius: 4px; overflow: hidden; }
+        .range button { border-radius: 0; padding: 4px 10px; }
+        .range button.active { background: #059669; }
+
+        .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .tile { background: rgba(30, 41, 59, 0.5); border: 1px solid #334155; border-radius: 10px; padding: 8px 10px; }
+        .tile .name { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #94a3b8; }
+        .tile .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+        .tile .value small { font-size: 11px; font-weight: 400; color: #94a3b8; margin-left: 2px; }
+        .tile .sub { font-size: 9px; color: #64748b; margin-top: 1px; min-height: 11px; }
+        .tile.alert { border-color: #f87171; background: rgba(127, 29, 29, 0.35); }
+        .tile.alert .value { color: #fca5a5; }
+
+        .panel { background: rgba(30, 41, 59, 0.5); border: 1px solid #334155; border-radius: 12px; padding: 12px; }
+        .panel h2 {
+            margin: 0 0 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+            color: #94a3b8; display: flex; justify-content: space-between; gap: 8px;
+        }
+        .panel h2 .note { text-transform: none; letter-spacing: 0; font-weight: 400; color: #64748b; }
+        .panel h2 .note.alert { color: #fca5a5; font-weight: 700; }
+        .chart-container { position: relative; height: 22vh; min-height: 150px; width: 100%; }
+
+        .debug { background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(30, 41, 59, 0.5); border-radius: 8px; padding: 8px; }
+        .debug button { background: none; padding: 0; font-size: 9px; font-weight: 400; color: #475569; text-decoration: underline; }
+        #debug-output, #raw-data-content { font-family: monospace; white-space: pre-wrap; word-break: break-all; }
+        #debug-output { font-size: 9px; color: #64748b; max-height: 130px; overflow-y: auto; margin-top: 8px; }
+        .hidden { display: none !important; }
+        .pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+
+        .modal {
+            position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+            padding: 16px; background-color: rgba(15, 23, 42, 0.9); backdrop-filter: blur(4px);
+        }
+        .modal .box {
+            background: #0f172a; border: 1px solid #334155; border-radius: 12px; width: 100%; max-width: 672px;
+            max-height: 80vh; display: flex; flex-direction: column;
+        }
+        .modal .head { padding: 14px 16px; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; }
+        .modal .head h3 { margin: 0; font-size: 14px; color: #60a5fa; }
+        .modal .head button { background: none; font-size: 20px; line-height: 1; color: #94a3b8; padding: 0 4px; }
+        .modal .body { padding: 16px; overflow: auto; background: rgba(0, 0, 0, 0.4); font-size: 10px; color: #cbd5e1; line-height: 1.6; }
+        .footer-link { text-align: center; font-size: 10px; padding-bottom: 12px; }
+        .footer-link a { color: #64748b; }
+    </style>
+</head>
+<body>
+<div class="page">
+
+    <header>
+        <h1>Sys Watch</h1>
+        <div class="toolbar">
+            <p id="status">Initialising...</p>
+            <button id="refresh-btn" class="primary" onclick="fetchData()">REFRESH</button>
+            <button onclick="toggleRawModal(true)">RAW DATA</button>
+            <div class="range" id="range-buttons">
+                <button data-hours="6">6H</button>
+                <button data-hours="24">24H</button>
+                <button data-hours="72">3D</button>
+                <button data-hours="168">7D</button>
+            </div>
+        </div>
+        <p id="network-log"></p>
+    </header>
+
+    <section class="tiles" id="tiles"></section>
+
+    <section class="panel">
+        <h2><span>Temperature (&deg;C)</span><span class="note" id="note-temp"></span></h2>
+        <div class="chart-container"><canvas id="chart-temp"></canvas></div>
+    </section>
+    <section class="panel">
+        <h2><span>Fan (RPM)</span><span class="note" id="note-fan"></span></h2>
+        <div class="chart-container"><canvas id="chart-fan"></canvas></div>
+    </section>
+    <section class="panel">
+        <h2><span>CPU Load (%)</span><span class="note" id="note-load"></span></h2>
+        <div class="chart-container"><canvas id="chart-load"></canvas></div>
+    </section>
+    <section class="panel">
+        <h2><span>Memory (%)</span><span class="note" id="note-mem"></span></h2>
+        <div class="chart-container"><canvas id="chart-mem"></canvas></div>
+    </section>
+
+    <div class="debug">
+        <button onclick="document.getElementById('debug-output').classList.toggle('hidden')">Debug Info</button>
+        <div id="debug-output" class="hidden">No data.</div>
+    </div>
+
+    <div class="footer-link"><a href="index.html">&larr; Vixopia Chart</a></div>
+</div>
+
+<div id="raw-modal" class="modal hidden">
+    <div class="box">
+        <div class="head">
+            <h3>Raw Data (Latest First)</h3>
+            <button onclick="toggleRawModal(false)">&times;</button>
+        </div>
+        <div class="body"><div id="raw-data-content">No data synced yet.</div></div>
+    </div>
+</div>
+
+<script>
+    // ---- Configuration -----------------------------------------------------
+    const FILE_ID       = '1lVsZzGScH6zvxvjNlM3Oov7zFSjEPFDg';   // Google Drive id of the sys-watch CSV
+    const WORKER_URL    = 'https://flat-hall-df36.diskapi2.workers.dev/';
+    const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files';
+    const DRIVE_API_KEY = '';   // optional, for the direct-fetch backup; prefer ?apiKey=...
+
+    // Warning levels. Temperatures in the file are Celsius, so the limit is too.
+    const CPU_TEMP_LIMIT_C   = 92;
+    const CPU_LOAD_LIMIT_PCT = 90;
+
+    const DEFAULT_RANGE_HOURS = 24;
+    // Samples arrive every 5 minutes; a longer silence than this is drawn as a break.
+    const GAP_MS = 12.5 * 60 * 1000;
+    // The newest sample being older than this marks the status line as stale.
+    const STALE_MS = 15 * 60 * 1000;
+
+    // URL flags, same as index.html:
+    //   ?source=drive | ?direct=1   force the direct Drive fetch
+    //   ?source=worker              worker only, no backup
+    //   ?apiKey=KEY                 Drive API key for this session
+    const PAGE_PARAMS = new URLSearchParams(window.location.search);
+    const DIRECT_FLAG = (PAGE_PARAMS.get('direct') || '').trim().toLowerCase();
+    const FORCED_SOURCE = (DIRECT_FLAG === '1' || DIRECT_FLAG === 'true')
+        ? 'drive'
+        : (PAGE_PARAMS.get('source') || '').trim().toLowerCase();
+    const RUNTIME_API_KEY = (PAGE_PARAMS.get('apiKey') || PAGE_PARAMS.get('key') || '').trim();
+    const driveApiKey = () => RUNTIME_API_KEY || DRIVE_API_KEY;
+
+    const COLORS = {
+        cpuTemp: '#fb7185', chassis: '#60a5fa', fan: '#34d399',
+        load: '#fbbf24', mem: '#818cf8', pagefile: '#2dd4bf', limit: '#f87171'
+    };
+
+    // ---- State -------------------------------------------------------------
+    let lastRawContent = '';
+    let allRows = [];          // every parsed sample, oldest first
+    let viewRows = [];         // samples in the selected range, with gap rows inserted
+    let restartTimes = [];     // timestamps where uptime dropped
+    let rangeHours = DEFAULT_RANGE_HOURS;
+    let charts = [];
+    let isSyncing = false;
+
+    // ---- Helpers -----------------------------------------------------------
+    const pad = n => String(n).padStart(2, '0');
+    const fmtTime = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    const fmtDay = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const fmtFull = t => `${fmtDay(t)} ${fmtTime(t)}`;
+    const num = (v, digits = 0) => (v == null || isNaN(v)) ? '–' : Number(v).toFixed(digits);
+
+    function fmtUptime(hours) {
+        if (hours == null || isNaN(hours)) return '–';
+        if (hours < 24) return `${hours.toFixed(1)} h`;
+        return `${Math.floor(hours / 24)}d ${Math.round(hours % 24)}h`;
+    }
+
+    function fmtAgo(ms) {
+        const m = Math.round(ms / 60000);
+        if (m < 1) return 'just now';
+        if (m < 60) return `${m} min ago`;
+        if (m < 48 * 60) return `${(m / 60).toFixed(1)} h ago`;
+        return `${Math.round(m / 1440)} d ago`;
+    }
+
+    // ---- Parsing -----------------------------------------------------------
+    // Header-driven CSV: date (M/D/YYYY), time (HH:MM:SS), then numeric columns.
+    function parseCsv(rawText) {
+        const lines = rawText.replace(/^\uFEFF/, '').split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+        if (lines.length < 2) return [];
+        const header = lines[0].split(',').map(h => h.trim());
+        if (!header.includes('date') || !header.includes('time')) return [];
+
+        const rows = [];
+        for (const line of lines.slice(1)) {
+            const cells = line.split(',');
+            if (cells[0].trim() === 'date') continue;                 // repeated header
+            const rec = {};
+            header.forEach((h, i) => { rec[h] = (cells[i] || '').trim(); });
+            const d = rec.date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+            const t = rec.time.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+            if (!d || !t) continue;
+            const row = { t: new Date(+d[3], +d[1] - 1, +d[2], +t[1], +t[2], +(t[3] || 0)).getTime() };
+            for (const h of header) {
+                if (h === 'date' || h === 'time') continue;
+                const v = parseFloat(rec[h]);
+                row[h] = isNaN(v) ? null : v;
+            }
+            rows.push(row);
+        }
+        rows.sort((a, b) => a.t - b.t);
+        return rows;
+    }
+
+    function processData(rawText) {
+        const rows = parseCsv(rawText);
+        if (rows.length === 0) return false;
+        allRows = rows;
+        restartTimes = [];
+        for (let i = 1; i < rows.length; i++) {
+            if (rows[i].uptime_h != null && rows[i - 1].uptime_h != null && rows[i].uptime_h < rows[i - 1].uptime_h) {
+                restartTimes.push(rows[i].t);
+            }
+        }
+        render();
+        return true;
+    }
+
+    // ---- Rendering ---------------------------------------------------------
+    function render() {
+        if (allRows.length === 0) return;
+        const latest = allRows[allRows.length - 1];
+        const from = latest.t - rangeHours * 3600 * 1000;
+        const inRange = allRows.filter(r => r.t >= from);
+
+        // Insert an all-null row into every long silence so lines break there.
+        viewRows = [];
+        inRange.forEach((r, i) => {
+            if (i > 0 && r.t - inRange[i - 1].t > GAP_MS) viewRows.push({ t: (r.t + inRange[i - 1].t) / 2, gap: true });
+            viewRows.push(r);
+        });
+
+        document.querySelectorAll('#range-buttons button').forEach(b =>
+            b.classList.toggle('active', Number(b.dataset.hours) === rangeHours));
+
+        renderTiles(latest);
+        renderNotes(inRange);
+        renderCharts(inRange);
+    }
+
+    function renderTiles(r) {
+        const tiles = [
+            { name: 'CPU Temp', value: num(r.cpu_temp_c), unit: '°C', sub: `peak ${num(r.peak_cpu_temp_c)} · limit ${CPU_TEMP_LIMIT_C}`,
+              alert: r.cpu_temp_c >= CPU_TEMP_LIMIT_C },
+            { name: 'CPU Load', value: num(r.cpu_load_pct, 1), unit: '%', sub: `peak ${num(r.max_cpu_load_pct, 1)} · limit ${CPU_LOAD_LIMIT_PCT}`,
+              alert: r.cpu_load_pct >= CPU_LOAD_LIMIT_PCT },
+            { name: 'Memory', value: num(r.mem_used_pct, 1), unit: '%', sub: `${num(r.mem_avail_gb, 1)} GB available` },
+            { name: 'Fan', value: num(r.fan_rpm), unit: 'rpm', sub: `peak ${num(r.max_fan_rpm)}` },
+            { name: 'C: Free', value: num(r.c_free_gb, 1), unit: 'GB', sub: '' },
+            { name: 'Uptime', value: fmtUptime(r.uptime_h), unit: '', sub: restartTimes.length
+                ? `last restart ${fmtFull(restartTimes[restartTimes.length - 1])}` : '' }
+        ];
+        document.getElementById('tiles').innerHTML = tiles.map(t => `
+            <div class="tile${t.alert ? ' alert' : ''}">
+                <div class="name">${t.name}</div>
+                <div class="value">${t.value}<small>${t.unit}</small></div>
+                <div class="sub">${t.sub}</div>
+            </div>`).join('');
+    }
+
+    // Panel header notes: the highest reading in the selected range.
+    function renderNotes(rows) {
+        const maxOf = key => rows.reduce((m, r) => (r[key] != null && r[key] > m) ? r[key] : m, -Infinity);
+        const setNote = (id, text, alert) => {
+            const el = document.getElementById(id);
+            el.textContent = text;
+            el.classList.toggle('alert', !!alert);
+        };
+        const overCount = (key, limit) => rows.filter(r => r[key] != null && r[key] >= limit).length;
+
+        const tempOver = overCount('cpu_temp_c', CPU_TEMP_LIMIT_C);
+        setNote('note-temp', tempOver
+            ? `${tempOver} sample${tempOver > 1 ? 's' : ''} at or over ${CPU_TEMP_LIMIT_C}°C`
+            : `CPU high ${num(maxOf('peak_cpu_temp_c'))} · limit ${CPU_TEMP_LIMIT_C}`, tempOver);
+
+        const loadOver = overCount('cpu_load_pct', CPU_LOAD_LIMIT_PCT);
+        setNote('note-load', loadOver
+            ? `${loadOver} sample${loadOver > 1 ? 's' : ''} at or over ${CPU_LOAD_LIMIT_PCT}%`
+            : `high ${num(maxOf('max_cpu_load_pct'), 1)} · limit ${CPU_LOAD_LIMIT_PCT}`, loadOver);
+
+        setNote('note-fan', `high ${num(maxOf('max_fan_rpm'))}`);
+        setNote('note-mem', `high ${num(maxOf('mem_used_pct'), 1)}`);
+    }
+
+    // A line plus a translucent band reaching up to its interval peak.
+    function lineWithPeak(label, key, peakKey, color, unit) {
+        const line = {
+            label, unit, peakKey, borderColor: color, backgroundColor: color, borderWidth: 1.5, pointRadius: 0,
+            pointHoverRadius: 3, tension: 0.1, spanGaps: false,
+            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : r[key] }))
+        };
+        if (!peakKey) return [line];
+        const band = {
+            label: `${label} peak`, isPeak: true, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, tension: 0.1,
+            spanGaps: false, fill: '-1', backgroundColor: color + '33',
+            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : r[peakKey] }))
+        };
+        return [line, band];
+    }
+
+    function timeTicks(min, max) {
+        const M = 60000, H = 60 * M;
+        const steps = [5 * M, 15 * M, 30 * M, H, 2 * H, 3 * H, 6 * H, 12 * H, 24 * H, 48 * H];
+        const step = steps.find(s => (max - min) / s <= 8) || steps[steps.length - 1];
+        const d = new Date(min);
+        const origin = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();   // local midnight
+        const ticks = [];
+        for (let t = origin + Math.ceil((min - origin) / step) * step; t <= max; t += step) ticks.push({ value: t });
+        return ticks;
+    }
+
+    function renderCharts(rows) {
+        charts.forEach(c => c.destroy());
+        charts = [];
+
+        const xMin = rows[0].t;
+        const xMax = Math.max(rows[rows.length - 1].t, xMin + 5 * 60000);
+        const multiDay = new Date(xMin).toDateString() !== new Date(xMax).toDateString();
+
+        const syncHover = (event, active, chart) => {
+            if (isSyncing) return;
+            isSyncing = true;
+            charts.forEach(other => {
+                if (other === chart) return;
+                const idx = active.length ? active[0].index : -1;
+                const point = idx >= 0 ? other.getDatasetMeta(0).data[idx] : null;
+                if (point && !viewRows[idx].gap) {
+                    const els = other.data.datasets
+                        .map((ds, datasetIndex) => ds.isPeak ? null : { datasetIndex, index: idx })
+                        .filter(Boolean);
+                    other.setActiveElements(els);
+                    other.tooltip.setActiveElements(els, { x: point.x, y: point.y });
+                } else {
+                    other.setActiveElements([]);
+                    other.tooltip.setActiveElements([], { x: 0, y: 0 });
+                }
+                other.update('none');
+            });
+            isSyncing = false;
+        };
+
+        const baseOptions = (yScale, limit, extraTooltip) => ({
+            responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
+            onHover: syncHover,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                limitLine: limit || {},
+                legend: {
+                    position: 'top', align: 'start',
+                    labels: { color: '#94a3b8', boxWidth: 8, font: { size: 9 }, usePointStyle: true,
+                              filter: item => !item.text.endsWith(' peak') }
+                },
+                tooltip: {
+                    mode: 'index', intersect: false, backgroundColor: '#1e293b',
+                    filter: item => !item.dataset.isPeak,
+                    callbacks: {
+                        title: items => items.length ? fmtFull(items[0].parsed.x) : '',
+                        label: item => {
+                            const ds = item.dataset, row = viewRows[item.dataIndex];
+                            let text = `${ds.label}: ${item.parsed.y}${ds.unit}`;
+                            if (ds.peakKey && row[ds.peakKey] != null) text += `  (peak ${row[ds.peakKey]})`;
+                            return text;
+                        },
+                        afterBody: items => (extraTooltip && items.length) ? extraTooltip(viewRows[items[0].dataIndex]) : []
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    type: 'linear', min: xMin, max: xMax,
+                    afterBuildTicks: axis => { axis.ticks = timeTicks(axis.min, axis.max); },
+                    ticks: {
+                        color: '#64748b', font: { size: 8 }, maxRotation: 0, autoSkip: false,
+                        callback: v => {
+                            const d = new Date(v);
+                            if (!multiDay) return fmtTime(v);
+                            return (d.getHours() === 0 && d.getMinutes() === 0) ? fmtDay(v) : fmtTime(v);
+                        }
+                    },
+                    grid: { display: false }
+                },
+                y: { ticks: { color: '#64748b', font: { size: 8 } }, grid: { color: '#1e293b' }, ...yScale }
+            }
+        });
+
+        const make = (id, datasets, options) =>
+            charts.push(new Chart(document.getElementById(id), { type: 'line', data: { datasets }, options }));
+
+        make('chart-temp',
+            [...lineWithPeak('CPU', 'cpu_temp_c', 'peak_cpu_temp_c', COLORS.cpuTemp, '°C'),
+             ...lineWithPeak('Chassis', 'chassis_temp_c', 'peak_chassis_temp_c', COLORS.chassis, '°C')],
+            baseOptions({ suggestedMax: CPU_TEMP_LIMIT_C + 3 }, { value: CPU_TEMP_LIMIT_C, label: `CPU limit ${CPU_TEMP_LIMIT_C}°C` }));
+
+        make('chart-fan',
+            lineWithPeak('Fan', 'fan_rpm', 'max_fan_rpm', COLORS.fan, ' rpm'),
+            baseOptions({ grace: '10%' }));
+
+        make('chart-load',
+            lineWithPeak('CPU load', 'cpu_load_pct', 'max_cpu_load_pct', COLORS.load, '%'),
+            baseOptions({ min: 0, max: 100 }, { value: CPU_LOAD_LIMIT_PCT, label: `limit ${CPU_LOAD_LIMIT_PCT}%` }));
+
+        make('chart-mem',
+            [...lineWithPeak('Memory used', 'mem_used_pct', null, COLORS.mem, '%'),
+             ...lineWithPeak('Pagefile used', 'pagefile_used_pct', null, COLORS.pagefile, '%')],
+            baseOptions({ min: 0, max: 100 }, null,
+                row => row.mem_avail_gb != null ? [`Available: ${row.mem_avail_gb} GB`] : []));
+    }
+
+    // ---- Chart plugins -----------------------------------------------------
+    // Dashed horizontal warning level, configured per chart via options.plugins.limitLine.
+    Chart.register({
+        id: 'limitLine',
+        afterDatasetsDraw(chart, args, opts) {
+            if (opts == null || opts.value == null) return;
+            const { ctx, chartArea: { left, right, top, bottom }, scales: { y } } = chart;
+            const yRaw = y.getPixelForValue(opts.value);
+            if (yRaw < top || yRaw > bottom) return;
+            const yPos = Math.round(yRaw) + 0.5;   // sit on a pixel row so the 1px line stays crisp
+            ctx.save();
+            ctx.strokeStyle = COLORS.limit; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+            ctx.beginPath(); ctx.moveTo(left, yPos); ctx.lineTo(right, yPos); ctx.stroke();
+            ctx.fillStyle = COLORS.limit; ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+            ctx.fillText(opts.label || '', left + 4, yPos - 3);
+            ctx.restore();
+        }
+    });
+
+    // Dashed vertical markers at restarts, plus a hover crosshair shared by all panels.
+    Chart.register({
+        id: 'verticalMarkers',
+        afterDatasetsDraw(chart) {
+            const { ctx, chartArea: { left, right, top, bottom }, scales: { x } } = chart;
+            ctx.save();
+            restartTimes.forEach(t => {
+                const xRaw = x.getPixelForValue(t);
+                if (xRaw < left || xRaw > right) return;
+                const xPos = Math.round(xRaw) + 0.5;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)'; ctx.lineWidth = 1; ctx.setLineDash([5, 5]);
+                ctx.beginPath(); ctx.moveTo(xPos, top); ctx.lineTo(xPos, bottom); ctx.stroke();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.6)'; ctx.font = '9px sans-serif'; ctx.textBaseline = 'top';
+                ctx.textAlign = (xPos > right - 50) ? 'right' : 'left';
+                ctx.fillText('restart', xPos + (ctx.textAlign === 'right' ? -4 : 4), top + 2);
+            });
+            const active = chart.getActiveElements();
+            if (active.length) {
+                const xPos = active[0].element.x;
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)'; ctx.lineWidth = 1; ctx.setLineDash([]);
+                ctx.beginPath(); ctx.moveTo(xPos, top); ctx.lineTo(xPos, bottom); ctx.stroke();
+            }
+            ctx.restore();
+        }
+    });
+
+    // ---- Fetching ----------------------------------------------------------
+    // Google reports API key and permission problems as a JSON body.
+    function describeFailure(status, body) {
+        const text = (body || '').trim();
+        if (text.startsWith('{')) {
+            try {
+                const parsed = JSON.parse(text);
+                if (parsed.error && parsed.error.message) return `${parsed.error.message} (HTTP ${status})`;
+            } catch (e) { /* not JSON after all */ }
+        }
+        return `HTTP ${status}`;
+    }
+
+    function buildSources() {
+        const worker = { name: 'Cloudflare Worker', url: `${WORKER_URL}?fileId=${FILE_ID}&nocache=${Date.now()}` };
+        const drive = {
+            name: 'Google Drive (direct)',
+            url: `${DRIVE_API_URL}/${FILE_ID}?alt=media&key=${encodeURIComponent(driveApiKey())}`,
+            needsKey: true
+        };
+        if (FORCED_SOURCE === 'drive') return [drive];
+        if (FORCED_SOURCE === 'worker') return [worker];
+        return [worker, drive];
+    }
+
+    function setStatus(text, cls) {
+        const el = document.getElementById('status');
+        el.textContent = text;
+        el.className = cls || '';
+    }
+
+    async function fetchData() {
+        const networkLog = document.getElementById('network-log');
+        const debug = document.getElementById('debug-output');
+        const btn = document.getElementById('refresh-btn');
+
+        btn.disabled = true;
+        setStatus('Syncing...', 'pulse');
+        const failures = [];
+
+        try {
+            for (const source of buildSources()) {
+                if (source.needsKey && !driveApiKey()) {
+                    failures.push(`${source.name}: no API key (add ?apiKey=... to this page's URL)`);
+                    continue;
+                }
+                networkLog.textContent = `Fetching via ${source.name}...`;
+                try {
+                    const response = await fetch(source.url, { method: 'GET', cache: 'no-store' });
+                    const content = await response.text();
+                    if (!response.ok) throw new Error(describeFailure(response.status, content));
+                    if (!content || content.length <= 20) throw new Error('Empty response');
+                    if (!processData(content)) throw new Error('Invalid data format received');
+
+                    lastRawContent = content;
+                    const age = Date.now() - allRows[allRows.length - 1].t;
+                    const sample = `Last sample ${fmtFull(allRows[allRows.length - 1].t)} (${fmtAgo(Math.max(age, 0))})`;
+                    setStatus(sample, age > STALE_MS ? 'warn' : 'ok');
+                    networkLog.textContent = `${allRows.length} samples via ${source.name}${failures.length ? ' (backup)' : ''}`;
+                    debug.textContent = [`Source: ${source.name}`].concat(failures.map(f => `Failed: ${f}`))
+                        .concat(['', content.substring(0, 300)]).join('\n');
+                    return;
+                } catch (e) {
+                    console.error(`${source.name} fetch failed:`, e.message);
+                    failures.push(`${source.name}: ${e.message}`);
+                }
+            }
+            setStatus('Sync Failed', 'bad');
+            networkLog.textContent = failures.join('  |  ');
+            debug.textContent = failures.map(f => `Failed: ${f}`).join('\n');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function toggleRawModal(show) {
+        const modal = document.getElementById('raw-modal');
+        if (show) {
+            const lines = lastRawContent.split(/[\r\n]+/).filter(l => l.trim().length > 0);
+            // Keep the header on top, newest sample directly under it.
+            document.getElementById('raw-data-content').textContent =
+                lines.length ? [lines[0], ...lines.slice(1).reverse()].join('\n') : 'No data synced yet.';
+        }
+        modal.classList.toggle('hidden', !show);
+    }
+
+    document.querySelectorAll('#range-buttons button').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.hours) === rangeHours);
+        b.addEventListener('click', () => { rangeHours = Number(b.dataset.hours); render(); });
+    });
+
+    window.onload = fetchData;
+</script>
+</body>
+</html>

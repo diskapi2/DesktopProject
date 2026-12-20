@@ -118,3 +118,56 @@ cached data.
   this repository can call that worker endpoint and read the monitor data it
   proxies. Move them out of the source, or put access control on the worker,
   if that data should not be public.
+
+## Sys Watch (`sys-watch.html`)
+
+A second single-file page in this folder that charts PC health readings. It
+uses the same Cloudflare Worker and the same URL flags as `index.html`, with
+its own Google Drive file id (`FILE_ID` at the top of its `<script>` block).
+
+### What it shows
+
+- **Stat tiles** with the latest sample: CPU temperature, CPU load, memory
+  used, fan speed, free space on `C:` and uptime.
+- **Four stacked line charts** on a shared time axis and hover cursor:
+
+| Chart       | Lines                         | Notes |
+| ----------- | ----------------------------- | ----- |
+| Temperature | CPU, chassis (°C)             | Dashed CPU limit line |
+| Fan         | Fan speed (RPM)               | |
+| CPU load    | CPU load (%)                  | Fixed 0–100 axis, dashed limit line |
+| Memory      | Memory used, pagefile used (%)| Fixed 0–100 axis; available GB in the tooltip |
+
+Where the file carries a peak column for a reading, the peak is drawn as a
+shaded band above the line and quoted in the tooltip.
+
+- **Range selector**: `6H`, `24H` (default), `3D`, `7D`, counted back from the
+  newest sample. The source file holds up to 7 days.
+- **Restart markers**: a dashed vertical line wherever `uptime_h` drops.
+- **Breaks**: a silence longer than 12.5 minutes between samples is drawn as
+  a gap rather than joined up.
+- The status line shows the time of the newest sample and turns amber when it
+  is more than 15 minutes old.
+
+### Warning levels
+
+Set by two constants at the top of the `<script>` block:
+
+```js
+const CPU_TEMP_LIMIT_C   = 92;   // Celsius, like the data
+const CPU_LOAD_LIMIT_PCT = 90;
+```
+
+A tile turns red while its latest reading is at or over the limit, and the
+chart header counts the samples at or over the limit in the selected range.
+
+### Expected data format
+
+A CSV with a header row. `date` (`M/D/YYYY`) and `time` (`HH:MM:SS`) are
+required; the remaining columns are numeric:
+
+    date,time,fan_rpm,max_fan_rpm,cpu_temp_c,peak_cpu_temp_c,chassis_temp_c,peak_chassis_temp_c,cpu_load_pct,max_cpu_load_pct,mem_used_pct,mem_avail_gb,pagefile_used_pct,c_free_gb,uptime_h
+
+Times are plotted as written, in the monitored PC's local time.
+
+Sys Watch loads only Chart.js from a CDN; its styling is plain CSS.
