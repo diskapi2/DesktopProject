@@ -19,11 +19,11 @@
         header { text-align: center; }
         h1 { margin: 0; font-size: 18px; font-weight: 700; color: #60a5fa; }
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
-        #status { font-size: 10px; color: #94a3b8; margin: 0; }
+        #status { font-size: 10px; color: #94a3b8; margin: 6px 0 0; }
         #status.ok { color: #4ade80; }
         #status.warn { color: #fbbf24; }
         #status.bad { color: #fb7185; }
-        #network-log { font-size: 8px; color: #64748b; font-style: italic; min-height: 12px; margin: 4px 0 0; }
+        #network-log { font-size: 8px; color: #64748b; font-style: italic; min-height: 12px; margin: 2px 0 0; }
         button {
             font: inherit; font-size: 10px; font-weight: 700; color: #fff; border: 0; border-radius: 4px;
             padding: 4px 12px; cursor: pointer; background: #334155;
@@ -84,7 +84,6 @@
     <header>
         <h1>Sys Watch</h1>
         <div class="toolbar">
-            <p id="status">Initialising...</p>
             <button id="refresh-btn" class="primary" onclick="fetchData()">REFRESH</button>
             <button onclick="toggleRawModal(true)">RAW DATA</button>
             <div class="range" id="range-buttons">
@@ -94,6 +93,7 @@
                 <button data-hours="168">7D</button>
             </div>
         </div>
+        <p id="status">Initialising...</p>
         <p id="network-log"></p>
     </header>
 
@@ -265,10 +265,10 @@
 
     function renderTiles(r) {
         const tiles = [
-            { name: 'CPU Temp', value: num(r.cpu_temp_c), unit: '°C', sub: `peak ${num(r.peak_cpu_temp_c)} · limit ${CPU_TEMP_LIMIT_C}`,
-              alert: r.cpu_temp_c >= CPU_TEMP_LIMIT_C },
             { name: 'CPU Load', value: num(r.cpu_load_pct, 1), unit: '%', sub: `peak ${num(r.max_cpu_load_pct, 1)} · limit ${CPU_LOAD_LIMIT_PCT}`,
               alert: r.cpu_load_pct >= CPU_LOAD_LIMIT_PCT },
+            { name: 'CPU Temp', value: num(r.cpu_temp_c), unit: '°C', sub: `peak ${num(r.peak_cpu_temp_c)} · limit ${CPU_TEMP_LIMIT_C}`,
+              alert: r.cpu_temp_c >= CPU_TEMP_LIMIT_C },
             { name: 'Memory', value: num(r.mem_used_pct, 1), unit: '%', sub: `${num(r.mem_avail_gb, 1)} GB available` },
             { name: 'Fan', value: num(r.fan_rpm), unit: 'rpm', sub: `peak ${num(r.max_fan_rpm)}` },
             { name: 'C: Free', value: num(r.c_free_gb, 1), unit: 'GB', sub: '' },

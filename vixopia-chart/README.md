@@ -127,7 +127,7 @@ its own Google Drive file id (`FILE_ID` at the top of its `<script>` block).
 
 ### What it shows
 
-- **Stat tiles** with the latest sample: CPU temperature, CPU load, memory
+- **Stat tiles** with the latest sample: CPU load, CPU temperature, memory
   used, fan speed, free space on `C:` and uptime.
 - **Four stacked line charts** on a shared time axis and hover cursor:
 
