@@ -133,10 +133,10 @@ its own Google Drive file id (`FILE_ID` at the top of its `<script>` block).
 
 | Chart       | Lines                         | Notes |
 | ----------- | ----------------------------- | ----- |
-| Temperature | CPU, chassis (°C)             | Dashed CPU limit line |
-| Fan         | Fan speed (RPM)               | |
 | CPU load    | CPU load (%)                  | Fixed 0–100 axis, dashed limit line |
+| Temperature | CPU, chassis (°C)             | Dashed CPU limit line |
 | Memory      | Memory used, pagefile used (%)| Fixed 0–100 axis; available GB in the tooltip |
+| Fan         | Fan speed (RPM)               | |
 
 Where the file carries a peak column for a reading, the peak is drawn as a
 shaded band above the line and quoted in the tooltip.
