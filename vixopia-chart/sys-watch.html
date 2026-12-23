@@ -103,6 +103,10 @@
         <h2><span>CPU Load (%)</span><span class="note" id="note-load"></span></h2>
         <div class="chart-container"><canvas id="chart-load"></canvas></div>
     </section>
+    <section class="panel" data-requires="cpu_perf_pct">
+        <h2><span>CPU Performance (%)</span><span class="note" id="note-perf"></span></h2>
+        <div class="chart-container"><canvas id="chart-perf"></canvas></div>
+    </section>
     <section class="panel">
         <h2><span>Temperature (&deg;C)</span><span class="note" id="note-temp"></span></h2>
         <div class="chart-container"><canvas id="chart-temp"></canvas></div>
@@ -111,9 +115,17 @@
         <h2><span>Memory (%)</span><span class="note" id="note-mem"></span></h2>
         <div class="chart-container"><canvas id="chart-mem"></canvas></div>
     </section>
+    <section class="panel" data-requires="money_mem_mb paper_mem_mb">
+        <h2><span>Process Memory (MB)</span><span class="note" id="note-proc"></span></h2>
+        <div class="chart-container"><canvas id="chart-proc"></canvas></div>
+    </section>
     <section class="panel">
         <h2><span>Fan (RPM)</span><span class="note" id="note-fan"></span></h2>
         <div class="chart-container"><canvas id="chart-fan"></canvas></div>
+    </section>
+    <section class="panel" data-requires="clock_offset_ms">
+        <h2><span>Clock Offset (ms)</span><span class="note" id="note-clock"></span></h2>
+        <div class="chart-container"><canvas id="chart-clock"></canvas></div>
     </section>
 
     <div class="debug">
@@ -165,7 +177,8 @@
 
     const COLORS = {
         cpuTemp: '#fb7185', chassis: '#60a5fa', fan: '#34d399',
-        load: '#fbbf24', mem: '#818cf8', pagefile: '#2dd4bf', limit: '#f87171'
+        load: '#fbbf24', perf: '#fb923c', perfLow: '#f472b6', mem: '#818cf8', pagefile: '#2dd4bf',
+        money: '#a78bfa', paper: '#38bdf8', clock: '#94a3b8', limit: '#f87171'
     };
 
     // ---- State -------------------------------------------------------------
@@ -173,6 +186,7 @@
     let allRows = [];          // every parsed sample, oldest first
     let viewRows = [];         // samples in the selected range, with gap rows inserted
     let restartTimes = [];     // timestamps where uptime dropped
+    let columns = new Set();   // columns that carry at least one value
     let rangeHours = DEFAULT_RANGE_HOURS;
     let charts = [];
     let isSyncing = false;
@@ -231,6 +245,11 @@
         const rows = parseCsv(rawText);
         if (rows.length === 0) return false;
         allRows = rows;
+        columns = new Set();
+        rows.forEach(r => { for (const k in r) if (r[k] != null) columns.add(k); });
+        // Panels for columns an older file does not have are hidden rather than drawn empty.
+        document.querySelectorAll('.panel[data-requires]').forEach(el =>
+            el.classList.toggle('hidden', !el.dataset.requires.split(' ').some(k => columns.has(k))));
         restartTimes = [];
         for (let i = 1; i < rows.length; i++) {
             if (rows[i].uptime_h != null && rows[i - 1].uptime_h != null && rows[i].uptime_h < rows[i - 1].uptime_h) {
@@ -267,14 +286,19 @@
         const tiles = [
             { name: 'CPU Load', value: num(r.cpu_load_pct, 1), unit: '%', sub: `peak ${num(r.max_cpu_load_pct, 1)} · limit ${CPU_LOAD_LIMIT_PCT}`,
               alert: r.cpu_load_pct >= CPU_LOAD_LIMIT_PCT },
+            columns.has('cpu_perf_pct') && { name: 'CPU Perf', value: num(r.cpu_perf_pct, 1), unit: '%',
+              sub: r.low_cpu_perf_at_load_pct != null ? `low at load ${num(r.low_cpu_perf_at_load_pct, 1)}` : '' },
             { name: 'CPU Temp', value: num(r.cpu_temp_c), unit: '°C', sub: `peak ${num(r.peak_cpu_temp_c)} · limit ${CPU_TEMP_LIMIT_C}`,
               alert: r.cpu_temp_c >= CPU_TEMP_LIMIT_C },
             { name: 'Memory', value: num(r.mem_used_pct, 1), unit: '%', sub: `${num(r.mem_avail_gb, 1)} GB available` },
+            (columns.has('money_mem_mb') || columns.has('paper_mem_mb')) && { name: 'Money / Paper',
+              value: `${num(r.money_mem_mb)} / ${num(r.paper_mem_mb)}`, unit: 'MB', sub: 'process memory' },
             { name: 'Fan', value: num(r.fan_rpm), unit: 'rpm', sub: `peak ${num(r.max_fan_rpm)}` },
             { name: 'C: Free', value: num(r.c_free_gb, 1), unit: 'GB', sub: '' },
             { name: 'Uptime', value: fmtUptime(r.uptime_h), unit: '', sub: restartTimes.length
-                ? `last restart ${fmtFull(restartTimes[restartTimes.length - 1])}` : '' }
-        ];
+                ? `last restart ${fmtFull(restartTimes[restartTimes.length - 1])}` : '' },
+            columns.has('clock_offset_ms') && { name: 'Clock Offset', value: num(r.clock_offset_ms), unit: 'ms', sub: '' }
+        ].filter(Boolean);
         document.getElementById('tiles').innerHTML = tiles.map(t => `
             <div class="tile${t.alert ? ' alert' : ''}">
                 <div class="name">${t.name}</div>
@@ -291,6 +315,7 @@
             el.textContent = text;
             el.classList.toggle('alert', !!alert);
         };
+        const minOf = key => rows.reduce((m, r) => (r[key] != null && r[key] < m) ? r[key] : m, Infinity);
         const overCount = (key, limit) => rows.filter(r => r[key] != null && r[key] >= limit).length;
 
         const tempOver = overCount('cpu_temp_c', CPU_TEMP_LIMIT_C);
@@ -305,20 +330,34 @@
 
         setNote('note-fan', `high ${num(maxOf('max_fan_rpm'))}`);
         setNote('note-mem', `high ${num(maxOf('mem_used_pct'), 1)}`);
+        if (columns.has('cpu_perf_pct')) {
+            const lowAtLoad = minOf('low_cpu_perf_at_load_pct');
+            setNote('note-perf', `low ${num(minOf('cpu_perf_pct'), 1)} · high ${num(maxOf('cpu_perf_pct'), 1)}`
+                + (isFinite(lowAtLoad) ? ` · low at load ${num(lowAtLoad, 1)}` : ''));
+        }
+        if (columns.has('money_mem_mb') || columns.has('paper_mem_mb')) {
+            setNote('note-proc', `high: money ${num(maxOf('money_mem_mb'))} · paper ${num(maxOf('paper_mem_mb'))}`);
+        }
+        if (columns.has('clock_offset_ms')) {
+            setNote('note-clock', `${num(minOf('clock_offset_ms'))} to ${num(maxOf('clock_offset_ms'))}`);
+        }
     }
 
     // A line plus a translucent band reaching up to its interval peak.
     function lineWithPeak(label, key, peakKey, color, unit) {
+        // A sample with no drawable neighbour would be an invisible zero-length line, so give it a dot.
+        const has = i => i >= 0 && i < viewRows.length && !viewRows[i].gap && viewRows[i][key] != null;
+        const radii = viewRows.map((r, i) => (has(i) && !has(i - 1) && !has(i + 1)) ? 2.5 : 0);
         const line = {
-            label, unit, peakKey, borderColor: color, backgroundColor: color, borderWidth: 1.5, pointRadius: 0,
-            pointHoverRadius: 3, tension: 0.1, spanGaps: false,
-            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : r[key] }))
+            label, unit, peakKey, borderColor: color, backgroundColor: color, borderWidth: 1.5, pointRadius: radii,
+            pointHoverRadius: 3, tension: 0.1, spanGaps: false, clip: 4,
+            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : (r[key] ?? null) }))
         };
         if (!peakKey) return [line];
         const band = {
             label: `${label} peak`, isPeak: true, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, tension: 0.1,
             spanGaps: false, fill: '-1', backgroundColor: color + '33',
-            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : r[peakKey] }))
+            data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : (r[peakKey] ?? null) }))
         };
         return [line, band];
     }
@@ -351,7 +390,7 @@
                 const point = idx >= 0 ? other.getDatasetMeta(0).data[idx] : null;
                 if (point && !viewRows[idx].gap) {
                     const els = other.data.datasets
-                        .map((ds, datasetIndex) => ds.isPeak ? null : { datasetIndex, index: idx })
+                        .map((ds, datasetIndex) => (ds.isPeak || ds.data[idx].y == null) ? null : { datasetIndex, index: idx })
                         .filter(Boolean);
                     other.setActiveElements(els);
                     other.tooltip.setActiveElements(els, { x: point.x, y: point.y });
@@ -423,6 +462,32 @@
         make('chart-load',
             lineWithPeak('CPU load', 'cpu_load_pct', 'max_cpu_load_pct', COLORS.load, '%'),
             baseOptions({ min: 0, max: 100 }, { value: CPU_LOAD_LIMIT_PCT, label: `limit ${CPU_LOAD_LIMIT_PCT}%` }));
+
+        if (columns.has('cpu_perf_pct')) {
+            const perf = lineWithPeak('CPU performance', 'cpu_perf_pct', null, COLORS.perf, '%');
+            if (columns.has('low_cpu_perf_at_load_pct')) {
+                // Only reported for some samples, so it is drawn as separate dots, not a line.
+                perf.push({
+                    label: 'Low at load', unit: '%', showLine: false, pointRadius: 3, pointHoverRadius: 4,
+                    borderColor: COLORS.perfLow, backgroundColor: COLORS.perfLow,
+                    data: viewRows.map(r => ({ x: r.t, y: r.gap ? null : (r.low_cpu_perf_at_load_pct ?? null) }))
+                });
+            }
+            make('chart-perf', perf, baseOptions({ grace: '10%' }));
+        }
+
+        if (columns.has('money_mem_mb') || columns.has('paper_mem_mb')) {
+            make('chart-proc',
+                [...lineWithPeak('money', 'money_mem_mb', null, COLORS.money, ' MB'),
+                 ...lineWithPeak('paper', 'paper_mem_mb', null, COLORS.paper, ' MB')],
+                baseOptions({ grace: '10%' }));
+        }
+
+        if (columns.has('clock_offset_ms')) {
+            make('chart-clock',
+                lineWithPeak('Clock offset', 'clock_offset_ms', null, COLORS.clock, ' ms'),
+                baseOptions({ grace: '10%' }));
+        }
 
         make('chart-mem',
             [...lineWithPeak('Memory used', 'mem_used_pct', null, COLORS.mem, '%'),

@@ -127,16 +127,20 @@ its own Google Drive file id (`FILE_ID` at the top of its `<script>` block).
 
 ### What it shows
 
-- **Stat tiles** with the latest sample: CPU load, CPU temperature, memory
-  used, fan speed, free space on `C:` and uptime.
-- **Four stacked line charts** on a shared time axis and hover cursor:
+- **Stat tiles** with the latest sample: CPU load, CPU performance, CPU
+  temperature, memory used, `money` / `paper` process memory, fan speed, free
+  space on `C:`, uptime and clock offset.
+- **Seven stacked line charts** on a shared time axis and hover cursor:
 
 | Chart       | Lines                         | Notes |
 | ----------- | ----------------------------- | ----- |
 | CPU load    | CPU load (%)                  | Fixed 0–100 axis, dashed limit line |
+| CPU performance | CPU performance (%), low at load | Low-at-load readings are dots, as only some samples carry one |
 | Temperature | CPU, chassis (°C)             | Dashed CPU limit line |
 | Memory      | Memory used, pagefile used (%)| Fixed 0–100 axis; available GB in the tooltip |
+| Process memory | `money`, `paper` (MB) | |
 | Fan         | Fan speed (RPM)               | |
+| Clock offset | Clock offset (ms) | |
 
 Where the file carries a peak column for a reading, the peak is drawn as a
 shaded band above the line and quoted in the tooltip.
@@ -166,7 +170,12 @@ chart header counts the samples at or over the limit in the selected range.
 A CSV with a header row. `date` (`M/D/YYYY`) and `time` (`HH:MM:SS`) are
 required; the remaining columns are numeric:
 
-    date,time,fan_rpm,max_fan_rpm,cpu_temp_c,peak_cpu_temp_c,chassis_temp_c,peak_chassis_temp_c,cpu_load_pct,max_cpu_load_pct,mem_used_pct,mem_avail_gb,pagefile_used_pct,c_free_gb,uptime_h
+    date,time,fan_rpm,max_fan_rpm,cpu_temp_c,peak_cpu_temp_c,chassis_temp_c,peak_chassis_temp_c,cpu_load_pct,max_cpu_load_pct,cpu_perf_pct,low_cpu_perf_at_load_pct,mem_used_pct,mem_avail_gb,money_mem_mb,paper_mem_mb,pagefile_used_pct,c_free_gb,uptime_h,clock_offset_ms
+
+Columns are matched by name, so their order does not matter and empty cells
+are allowed. The CPU performance, process memory and clock offset charts and
+tiles are hidden when the file has no values in their columns, so a file in
+the earlier, shorter format still loads.
 
 Times are plotted as written, in the monitored PC's local time.
 
